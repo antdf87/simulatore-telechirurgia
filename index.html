@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Simulatore di rete per telechirurgia</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: tecnico e clinico, sobrio, rivolto a un chirurgo esperto di robotica
+   IDEA: la postazione di una sessione di telechirurgia: il visore della console remota accanto al quadro della rete
+   PICTURE: il video endoscopico reale alterato dalla rete simulata, con la barra di stato e gli allarmi di una console remota
+   COLOUR and TYPE: fondo chiaro, inchiostro scuro, visore nero, verde chirurgico come unico accento; IBM Plex Sans
+   LAYOUT: visore e spiegazione a sinistra, schema e indicatori a destra, parametri sotto, approfondimento apribile in fondo */
+:root{color-scheme:light dark;--bg:light-dark(#f5f7f7,#0f1314);--card:light-dark(#ffffff,#171c1e);--ink:light-dark(#152022,#e6ecec);--mute:light-dark(#5b6a6c,#9aabad);--line:light-dark(#d6dfe0,#2a3335);--acc:light-dark(#0f6b63,#4cc0b3);--ok:#2e9d5b;--warn:#d9a21b;--bad:#c8463a;--cmd:#14a38f;--vid:#3b7ddd;--pacs:#8f9a9c;--atk:#d6453a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1500px;margin:0 auto;padding:12px max(1.6vw,12px) 16px}
+header{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 18px;margin-bottom:10px}
+h1{font-size:clamp(19px,2vw,25px);line-height:1.15;margin:0;font-weight:700}
+.sub{color:var(--mute);font-size:14px}
+.grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:12px}
+@media(max-width:980px){.grid{grid-template-columns:minmax(0,1fr)}}
+.col{display:flex;flex-direction:column;gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
+.lbl{font-size:12.5px;font-weight:600;color:var(--mute);margin:0 0 8px;display:flex;justify-content:space-between;gap:8px}
+.mon{position:relative;background:#000;border-radius:8px;overflow:hidden;aspect-ratio:16/9}
+.mon canvas{position:absolute;inset:0;width:100%;height:100%}
+.hud{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;gap:10px;padding:7px 12px 14px;background:linear-gradient(rgba(0,0,0,.72),rgba(0,0,0,0));color:#e8f0ef;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.hud .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);margin-right:6px;vertical-align:1px}
+.warnb{position:absolute;top:38px;left:50%;transform:translateX(-50%);font-size:13px;font-weight:700;padding:4px 12px;border-radius:4px;display:none;white-space:nowrap;color:#1b1400;background:rgba(217,162,27,.93)}
+.warnb.red{background:rgba(200,70,58,.93);color:#fff}
+.pip{position:absolute;right:10px;bottom:10px;width:27%;border:2px solid rgba(255,255,255,.8);border-radius:6px;overflow:hidden;background:#000;box-shadow:0 4px 14px rgba(0,0,0,.5)}
+.pip video{display:block;width:100%}
+.pip span{position:absolute;left:0;right:0;bottom:0;font-size:11px;color:#fff;background:rgba(0,0,0,.6);padding:2px 6px}
+.alert{position:absolute;left:50%;top:48%;transform:translate(-50%,-50%);color:#fff;background:rgba(200,70,58,.94);font-weight:700;padding:12px 18px;border-radius:6px;font-size:clamp(14px,1.4vw,17px);text-align:center;display:none;max-width:78%}
+.alert small{display:block;font-weight:500;font-size:13px;margin-top:3px}
+.alert button{display:none;margin:10px auto 0;font:inherit;font-size:14px;font-weight:700;padding:7px 14px;border-radius:6px;border:0;background:#fff;color:#a3352b;cursor:pointer}
+.alert button:disabled{opacity:.65;cursor:default}
+.explain h2{font-size:18px;margin:0 0 4px;line-height:1.25}
+.explain p{margin:0 0 4px;font-size:14px;line-height:1.45}
+.explain b{color:var(--acc)}
+.explain .hint{color:var(--mute);font-size:13.5px}
+.explain .src{font-size:12px;color:var(--mute);margin:4px 0 0}
+.net{position:relative;aspect-ratio:16/9.3}
+.net canvas{position:absolute;inset:0;width:100%;height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12.5px;color:var(--mute);margin-top:4px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+.ind{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:10px}
+@media(max-width:560px){.ind{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.ind div{border:1px solid var(--line);border-radius:10px;padding:8px 10px;border-left:6px solid var(--ok)}
+.ind b{display:block;font-size:clamp(16px,1.5vw,22px);line-height:1.15;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ind span{font-size:12px;color:var(--ink);line-height:1.3;display:block;margin-top:2px}
+.ind em{font-style:normal;font-size:11.5px;color:var(--mute);line-height:1.3;display:block}
+.ctrls{margin-top:12px;display:grid;grid-template-columns:1fr 1fr 1.15fr 1.25fr;gap:0}
+@media(max-width:1100px){.ctrls{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:12px}}
+@media(max-width:600px){.ctrls{grid-template-columns:minmax(0,1fr)}}
+.grp{padding:0 14px;border-left:1px solid var(--line)}
+.grp:first-child{border-left:0;padding-left:4px}
+.grp h3{font-size:13px;margin:0 0 6px;color:var(--acc);text-transform:uppercase;letter-spacing:.04em}
+.row{margin-bottom:8px}
+.pair{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:flex-end}
+.row span{display:block;font-size:12.5px;color:var(--mute);margin-bottom:3px}
+.seg{display:flex;flex-wrap:wrap;gap:4px}
+.seg button,.act{font:inherit;font-size:13.5px;font-weight:600;padding:6px 10px;min-height:34px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:7px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:light-dark(#fff,#0b1413)}
+.seg button:disabled{opacity:.4;cursor:default}
+.act{border-color:var(--bad);color:var(--bad)}
+.act.on{background:var(--bad);color:#fff}
+.reset{font:inherit;font-size:13px;color:var(--mute);background:none;border:1px solid var(--line);border-radius:7px;padding:5px 10px;cursor:pointer}
+button:focus-visible,summary:focus-visible{outline:3px solid var(--vid);outline-offset:2px}
+.info{margin-top:12px;padding:0}
+.info summary{cursor:pointer;font-weight:600;padding:12px 14px;color:var(--acc)}
+.info .body{display:grid;grid-template-columns:1.1fr 1.2fr .8fr;gap:22px;padding:0 16px 14px}
+@media(max-width:1100px){.info .body{grid-template-columns:minmax(0,1fr)}}
+.info h4{margin:0 0 6px;font-size:14px}
+.info dl{margin:0;font-size:13.5px}.info dt{font-weight:600}.info dd{margin:0 0 7px;color:var(--mute)}
+.info table{border-collapse:collapse;width:100%;font-size:13px}
+.info td{border-top:1px solid var(--line);padding:4px 6px;vertical-align:top}.info td:first-child{font-weight:600;padding-left:0}
+.info td:last-child{color:var(--mute);white-space:nowrap}
+.info ul{margin:0;padding-left:18px;font-size:13.5px;color:var(--mute)}.info li{margin-bottom:5px}
+footer{margin-top:12px;font-size:12px;color:var(--mute)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<h1>Affidabilità delle comunicazioni nella telechirurgia robotica</h1>
+<span class="sub">Simulatore di rete · prostatectomia radicale robotica a distanza, fase di sutura <button class="reset" id="reset" type="button">↺ Valori iniziali</button></span>
+</header>
+
+<div class="grid">
+<div class="col">
+<section class="card">
+<p class="lbl"><span>Visore della console chirurgica remota · immagine endoscopica ricevuta</span></p>
+<div class="mon"><canvas id="mon"></canvas>
+<div class="hud"><span><i class="dot" id="hdot"></i>Console chirurgica remota</span><span id="hud">—</span></div>
+<div class="warnb" id="warnb"></div>
+<div class="alert" id="alert"><span id="alertT"></span><small id="alertS"></small><button id="resume" type="button">Riprendi il controllo</button></div>
+<div class="pip"><video id="vid" src="rarp.mp4" poster="poster.jpg" muted loop playsinline autoplay preload="auto"></video><span>Sede del paziente · ripresa in tempo reale</span></div>
+</div>
+</section>
+<section class="card explain" aria-live="polite"><h2 id="ttl"></h2><p><b>Rete.</b> <span id="tNet"></span></p><p><b>Effetto clinico.</b> <span id="tCli"></span></p><p class="hint" id="hint"></p><p class="src" id="src"></p></section>
+</div>
+
+<section class="card">
+<p class="lbl"><span>Rete di telecomunicazione</span><span>collegamento 100 Mbps</span></p>
+<div class="net"><canvas id="net"></canvas></div>
+<div class="legend"><span><i style="background:var(--cmd)"></i>Comandi</span><span><i style="background:var(--vid)"></i>Video</span><span><i style="background:var(--pacs)"></i>Dati PACS</span><span><i style="background:var(--atk)"></i>Attacco</span><span>✕ pacchetto perso</span></div>
+<div class="ind">
+<div id="i1"><b id="v1">—</b><span>Ritardo comando → immagine</span><em>soglia di avviso: 100 ms</em></div>
+<div id="i2"><b id="v2">—</b><span>Comandi persi</span><em>nell'ultimo secondo</em></div>
+<div id="i3"><b id="v3">—</b><span>Fotogrammi danneggiati</span><em>nell'ultimo secondo</em></div>
+<div id="i4"><b id="v4">—</b><span>Stato del robot</span><em id="l4">arresto dopo 100 ms senza comandi</em></div>
+</div>
+</section>
+</div>
+
+<section class="card ctrls" id="ctrls">
+<div class="grp"><h3>1 · Latenza</h3>
+<div class="row"><span>Collegamento principale</span><div class="seg" data-k="link"><button data-v="fib1000">Fibra ~1.000 km</button><button data-v="fib2800">Fibra ~2.800 km</button><button data-v="g5">5G privato</button><button data-v="sat">Satellite geostazionario</button></div></div>
+</div>
+<div class="grp"><h3>2 · QoS/CoS</h3>
+<div class="row"><span>Trasferimento PACS da 80 Mbps</span><div class="seg" data-k="pacs"><button data-v="0">No</button><button data-v="1">Sì</button></div></div>
+<div class="row"><span>Gestione delle code nei router</span><div class="seg" data-k="queue"><button data-v="fifo">Nessuna (FIFO)</button><button data-v="llq">Classi di servizio (LLQ)</button></div></div>
+</div>
+<div class="grp"><h3>3–4 · Ridondanza e failover</h3>
+<div class="row"><span>Collegamento di riserva</span><div class="seg" data-k="red"><button data-v="none">Nessuno</button><button data-v="standby" id="bk">Riserva 5G</button><button data-v="dup">Duplicazione 1+1</button></div></div>
+<div class="row pair"><div><span>Rilevazione del guasto (BFD)</span><div class="seg" data-k="bfd"><button data-v="std">50 ms × 3</button><button data-v="fast">10 ms × 3</button></div></div>
+<button class="act" id="cut" type="button">✂ Simula guasto</button></div>
+</div>
+<div class="grp"><h3>5 · Sicurezza</h3>
+<div class="row"><span>Attacco DoS da 150 Mbps con falsa priorità</span><div class="seg" data-k="atk"><button data-v="0">No</button><button data-v="1">Sì</button></div></div>
+<div class="row pair"><div><span>Difesa</span><div class="seg" data-k="trust"><button data-v="0">Nessuna</button><button data-v="1">Confine di fiducia</button></div></div>
+<div><span>Cifratura IPsec</span><div class="seg" data-k="ipsec"><button data-v="0">No</button><button data-v="1">Sì</button></div></div></div>
+</div>
+</section>
+
+
+<footer>Video: SAR-RARP50 dataset, sutura durante prostatectomia radicale robotica (Psychogyios D., Colleoni E., Van Amsterdam B., Stoyanov D., University College London, 2024), licenza CC BY-NC-SA 4.0; clip di 28 s ridimensionata e alterata a scopo didattico. La rete è simulata a eventi discreti nella pagina, con parametri tratti dalla letteratura citata nella tesina. Strumento didattico: non riproduce il comportamento di uno specifico robot.</footer>
+</div>
+
+<script src="engine.js"></script>
+<script>
+{
+const {Sim,T,PIPE,BUF}=TeleSim;
+const $=id=>document.getElementById(id);
+const vid=$('vid'),mon=$('mon'),mx=mon.getContext('2d'),net=$('net'),nx=net.getContext('2d');
+const DEF={link:'fib1000',pacs:false,queue:'fifo',red:'none',bfd:'std',atk:false,trust:false,ipsec:false};
+const sim=new Sim(performance.now());
+const LNAME={fib1000:'Fibra dedicata',fib2800:'Fibra dedicata',g5:'5G privato',sat:'Satellite geostazionario'};
+
+function sync(){const p=sim.p;
+  for(const seg of document.querySelectorAll('.seg')){const k=seg.dataset.k;for(const b of seg.children){const v=typeof p[k]==='boolean'?(b.dataset.v==='1')===p[k]:b.dataset.v===p[k];b.setAttribute('aria-pressed',v)}}
+  for(const b of document.querySelector('[data-k=bfd]').children)b.disabled=p.red!=='standby';
+  $('bk').textContent=p.link==='g5'?'Riserva in fibra':'Riserva 5G';
+  const c=$('cut');c.textContent=sim.cut?'↺ Ripara':'✂ Simula guasto';c.classList.toggle('on',!!sim.cut);
+  lastKey='';st=null}
+function clearVideo(){packets.length=0;lastShown=-1;dmg=[];lastN=-1}
+$('ctrls').addEventListener('click',e=>{const b=e.target.closest('.seg button');if(!b||b.disabled)return;const k=b.parentElement.dataset.k,raw=b.dataset.v;
+  const v=typeof DEF[k]==='boolean'?raw==='1':raw;sim.set(k,v,performance.now());if(k==='link')clearVideo();sync()});
+$('cut').onclick=()=>{if(sim.cut)sim.repair();else sim.doCut(performance.now());sync()};
+$('resume').onclick=()=>{sim.reengage(performance.now());st=null};
+$('reset').onclick=()=>{for(const[k,v]of Object.entries(DEF))sim.p[k]=v;sim.reset(performance.now());clearVideo();sync()};
+
+const FW=960,FH=540,POOL=60,frames=[];for(let i=0;i<POOL;i++){const c=document.createElement('canvas');c.width=FW;c.height=FH;frames.push({t:-1,c})}
+const refC=document.createElement('canvas'),rx=refC.getContext('2d'),tmp=document.createElement('canvas'),tx=tmp.getContext('2d');
+let wp=0,lastVT=-1,lastShown=-1,shownLat=null,lastVidOK=performance.now(),dmg=[],lastN=-1,lastCanvas=null;
+function capture(now){if(vid.readyState<2||vid.currentTime===lastVT)return;lastVT=vid.currentTime;const f=frames[wp];f.t=now;f.c.getContext('2d').drawImage(vid,0,0,FW,FH);wp=(wp+1)%POOL}
+function size(c){const r=c.getBoundingClientRect(),dp=devicePixelRatio||1;if(c.width!==Math.round(r.width*dp)){c.width=Math.round(r.width*dp);c.height=Math.round(r.height*dp)}return[c.width,c.height]}
+function addDamage(frac,W,H){const rows=34,mb=H/rows,n=Math.max(1,Math.round(frac*24));
+  for(let i=0;i<n;i++){const r=Math.floor(Math.random()*rows),h=mb*(1+Math.floor(Math.random()*2)),x=Math.random()<.4?0:Math.floor(Math.random()*W*.7/mb)*mb,w=Math.min(W-x,W*(.2+Math.random()*.8));
+    dmg.push({x,y:r*mb,w,h,dx:0,dy:0,vx:(Math.random()*2-1)*W/700,vy:(Math.random()*2-1)*W/1400,age:0})}
+  if(dmg.length>110)dmg.splice(0,dmg.length-110)}
+function conceal(W,H){if(!dmg.length)return;const sc=1/8;
+  for(const d of dmg){const sx=Math.max(0,Math.min(W-d.w,d.x+d.dx)),sy=Math.max(0,Math.min(H-d.h,d.y+d.dy));
+    if(d.age===0){tmp.width=Math.max(1,Math.round(d.w*sc));tmp.height=Math.max(1,Math.round(d.h*sc));tx.imageSmoothingEnabled=true;tx.drawImage(refC,sx,sy,d.w,d.h,0,0,tmp.width,tmp.height);mx.imageSmoothingEnabled=false;mx.drawImage(tmp,0,0,tmp.width,tmp.height,d.x,d.y,d.w,d.h);mx.imageSmoothingEnabled=true}
+    else mx.drawImage(refC,sx,sy,d.w,d.h,d.x,d.y,d.w,d.h);
+    d.dx+=d.vx;d.dy+=d.vy;d.age++}}
+function drawMon(now){const[W,H]=size(mon);if(refC.width!==W){refC.width=W;refC.height=H}
+  for(let n=Math.floor(now/T);n>Math.floor(now/T)-90;n--){const r=sim.frame(n);if(r&&r.fin&&r.ready!=null&&r.ready<=now&&r.lost/r.tot<=.5){lastVidOK=Math.max(lastVidOK,r.ready);break}}
+  let best=null;
+  for(const f of frames){if(f.t<0||f.t<=lastShown)continue;const r=sim.frame(Math.floor(f.t/T));if(!r||!r.fin||r.ready==null||r.ready>now||r.lost/r.tot>.5)continue;if(!best||f.t>best.f.t)best={f,r}}
+  const cur=Math.floor(now/T);if(lastN<0||cur-lastN>240)lastN=cur-60;let cleared=false;
+  for(let k=lastN+1;k<=cur;k++){const r=sim.frame(k);if(!r){lastN=k;continue}if(!r.fin||(r.ready!=null&&r.ready>now))break;
+    if(k%60===0&&r.lost===0){if(dmg.length)cleared=true;dmg=[]}else if(r.lost>0)addDamage(r.lost/r.tot,W,H);lastN=k}
+  if(best){mx.drawImage(best.f.c,0,0,W,H);conceal(W,H);rx.drawImage(mon,0,0);lastShown=best.f.t;lastCanvas=best.f.c;shownLat=best.r.last-best.r.t0+PIPE}
+  else if(cleared&&lastCanvas){mx.drawImage(lastCanvas,0,0,W,H);rx.drawImage(mon,0,0)}
+  const noVid=now-lastVidOK>400;
+  if(noVid){mx.drawImage(refC,0,0);mx.fillStyle='rgba(0,0,0,.6)';mx.fillRect(0,0,W,H)}
+  return noVid}
+
+const band=(id,b)=>{$(id).style.borderLeftColor='var(--'+b+')'};
+const pct=x=>x===0?'0 %':x<.01?'< 1 %':Math.round(x*100)+' %';
+let lastInd=0,st=null,lastKey='';
+function activeLink(){const p=sim.p,ph=st.phase,bk=p.link==='g5'?'Fibra (riserva)':'5G (riserva)';
+  return ph==='down'?'Nessun collegamento':ph==='switching'?'Commutazione in corso':ph==='switched'||ph==='dup'?bk:LNAME[p.link]+(p.red==='dup'?' + '+(p.link==='g5'?'fibra':'5G')+' (1+1)':'')}
+function indicators(now,noVid){if(now-lastInd<250&&st)return;lastInd=now;st=sim.stats(now,1000);
+  const L=st.loop;
+  $('v1').textContent=L==null?'—':Math.round(L)+' ms';band('i1',L==null||L>300?'bad':L>100?'warn':'ok');
+  $('v2').textContent=pct(st.cmdLoss);band('i2',st.cmdLoss===0?'ok':st.cmdLoss<.01?'warn':'bad');
+  $('v3').textContent=pct(st.frameBad);band('i3',st.frameBad===0?'ok':st.frameBad<.05?'warn':'bad');
+  $('v4').textContent={ok:'Operativo',safe:'In sicurezza',stop:'Fermo'}[st.robot];band('i4',st.robot==='ok'?'ok':'bad');
+  $('l4').textContent=st.robot==='ok'?'arresto dopo 100 ms senza comandi':'bracci in mantenimento di posizione';
+  if(st.robot==='ok'){if(vid.paused)vid.play().catch(()=>{})}else if(!vid.paused)vid.pause();
+  const down=st.phase==='down'||st.phase==='switching';
+  $('hdot').style.background=down?'var(--bad)':(L!=null&&L>100)||st.vidLoss>0.005?'var(--warn)':'var(--ok)';
+  $('hud').textContent=activeLink()+(L==null||down?'':'  ·  Anello '+Math.round(L)+' ms  ·  Immagine +'+Math.round(shownLat||0)+' ms  ·  Perdita video '+pct(st.vidLoss));
+  const wb=$('warnb');let w='',red=false;
+  if(!down&&L!=null){if(L>300){w='Latenza oltre 300 ms · valutare il subentro dell\'équipe locale';red=true}else if(L>100)w='Latenza oltre la soglia di 100 ms';else if(st.vidLoss>0.005)w='Perdita di pacchetti video';else if(st.cmdLoss>0.005)w='Perdita di comandi';}
+  wb.style.display=w&&st.robot==='ok'?'block':'none';wb.textContent=w;wb.classList.toggle('red',red);
+  let a='',sub='',btn=false;
+  if(st.robot==='stop'){a='Collegamento interrotto · bracci in mantenimento di posizione';sub="L'intervento può proseguire solo con l'équipe locale"}
+  else if(st.phase==='switching'){a='Guasto del collegamento principale';sub='Commutazione sul collegamento di riserva in corso…'}
+  else if(st.robot==='safe'){a='Comandi interrotti'+(st.gap?' per '+Math.round(st.gap)+' ms':'')+' · bracci in mantenimento di posizione';btn=true}
+  else if(noVid){a='Segnale video assente'}
+  $('alert').style.display=a?'block':'none';$('alertT').textContent=a;$('alertS').textContent=sub;$('alertS').style.display=sub?'block':'none';
+  const R=$('resume');R.style.display=btn?'block':'none';if(btn){const ok=sim.canResume(now);R.disabled=!ok;R.textContent=ok?'Riprendi il controllo':'In attesa di comunicazione stabile…'}
+  explain(st)}
+
+function explain(st){const p=sim.p,bk=p.link==='g5'?'fibra':'5G',key=JSON.stringify([p,st.phase,st.robot]);if(key===lastKey)return;lastKey=key;
+  const L={fib1000:['Fibra dedicata, circa 1.000 km',"La fibra è dedicata al collegamento tra i due ospedali e può trasportare anche altro traffico ospedaliero. RTT di 20 ms tra propagazione (circa 5 µs per km) e apparati; si aggiungono circa 7 ms per trasmettere ogni fotogramma e 41 ms di codifica, decodifica e visualizzazione.","Il ritardo dell'anello resta sotto i 100 ms. Le linee guida giapponesi applicano questo limite alla sola somma di rete e codifica video; qui è esteso all'intero anello, visualizzazione compresa. Su tratte di questo ordine è stato condotto un trial randomizzato multicentrico di non inferiorità della telechirurgia urologica rispetto alla chirurgia locale.",'Wang et al., BMJ 2026; Tai et al., Int J Surg 2025; Mori et al., Surg Today 2024 (linee guida giapponesi).'],
+    fib2800:['Fibra dedicata, circa 2.800 km',"RTT di 47,5 ms: con la distanza cresce la sola componente di propagazione, mentre l'elaborazione video resta invariata.","Il ritardo si avvicina alla soglia di 100 ms, pur restando nella fascia considerata ideale negli studi su simulatore (fino a 200 ms). Su questa distanza diventa determinante la piattaforma: con un'elaborazione video di 90 ms la soglia sarebbe superata.",'Wang et al., BMJ 2026; Xu et al., 2014; Morohashi et al., 2022.'],
+    g5:['Rete 5G privata',"Accesso 5G privato su una tratta di circa 1.000 km. Il RTT medio è di 42,4 ms: 32,4 ms misurati su una rete di circa 5 km, più 10 ms di propagazione. Il jitter misurato è di 30,8 ms contro 6,8 ms della rete cablata: il ritardo cambia da un istante all'altro.","Il ritardo percepito non è costante: i fotogrammi arrivano irregolari e l'immagine procede a scatti, il che rende più difficile coordinare gesti fini come il passaggio dell'ago. L'anello è in genere di circa 90 ms, ma nei momenti peggiori supera i 150 ms.",'Artifon et al., Clinics 2026.'],
+    sat:['Satellite geostazionario',"Il segnale percorre circa 72.000 km per verso (quattro tratte terra–satellite in un'andata e ritorno). Il RTT di circa 590 ms è una stima, ricavata dai 632 ms complessivi misurati su un collegamento reale.","Oltre 600 ms tra gesto e immagine. Negli studi su simulatore la prestazione peggiora in modo misurabile da 300 ms e a 400–500 ms il compito è già faticoso: il chirurgo è costretto a procedere per piccoli movimenti, attendendo la conferma visiva di ciascuno.",'Intelligent Surgery, 2025; Xu et al., 2014; Perez et al., 2016.']}[p.link];
+  let ttl=L[0],net=L[1],cli=L[2],src=[L[3]],hint='';
+  if(st.phase==='down'){ttl='Guasto senza collegamento di riserva';net="Il collegamento unico si interrompe: cavo, router, alimentazione e operatore erano punti singoli di guasto. Comandi e video cessano.";cli="Il robot non riceve più comandi e porta i bracci in mantenimento di posizione. Senza un percorso alternativo l'intervento può proseguire solo con l'équipe locale, che deve essere presente e pronta al subentro.";src=['Dispensa del corso; Fan et al., 2023 (doppia console).'];hint="Premi «Ripara» per ripristinare il collegamento, poi «Riprendi il controllo» sul visore."}
+  else if(st.phase==='switching'||st.phase==='switched'){if(p.bfd==='std'){ttl='Failover con BFD 50 ms × 3';net="BFD scambia un messaggio ogni 50 ms e dichiara il guasto dopo tre messaggi mancanti; seguono 50 ms di riconvergenza. I comandi restano interrotti in genere per 160–220 ms.";cli="La pausa supera i 100 ms tollerati: i bracci entrano in mantenimento di posizione e il chirurgo deve riprendere il controllo. Durante una sutura significa interrompere il gesto a metà del passaggio dell'ago."}
+    else{ttl='Failover con BFD 10 ms × 3';net="Con un messaggio ogni 10 ms il guasto è rilevato entro 30 ms e la riconvergenza richiede 20 ms: l'interruzione dei comandi dura in genere 40–80 ms.";cli="La pausa resta quasi sempre sotto la soglia del robot: il chirurgo avverte al più un breve scatto dell'immagine e prosegue sul collegamento di riserva."+(bk==='5G'?" Con la riserva 5G, però, in circa un guasto su cento il ritardo variabile porta la pausa oltre i 100 ms e i bracci si fermano.":'')}
+    if(bk==='5G')cli+=" Sul 5G il ritardo cresce e diventa variabile.";src=['RFC 5880 (BFD); Aldousari et al., 2025; tempi di commutazione e soglia di 100 ms: ipotesi.'];hint=st.phase==='switched'?"Premi «Ripara» per tornare sul collegamento principale.":''}
+  else if(st.phase==='dup'){ttl='Duplicazione 1+1';net="Ogni pacchetto viene inviato su entrambi i collegamenti e il ricevitore usa la prima copia arrivata, come nel Parallel Redundancy Protocol. Al guasto non si perde alcun pacchetto; il costo è il doppio della banda.";cli="Nessun comando va perso: il chirurgo avverte solo il passaggio al ritardo del collegamento superstite.";if(bk==='5G')cli+=" Sul 5G il ritardo cresce e diventa variabile.";src=['IEC 62439-3 (PRP).'];hint="Premi «Ripara» per ripristinare il collegamento principale."}
+  else if(p.atk){if(p.queue==='fifo'){ttl='Attacco DoS su rete senza QoS';net="Un attaccante invia 150 Mbps verso entrambe le sedi. Senza classi di servizio la marcatura non conta, ma il volume satura le code: i comandi attendono circa 50 ms e quasi tutti i fotogrammi perdono pacchetti.";if(p.trust)net+=" Il confine di fiducia riscrive le marcature, ma senza code differenziate non cambia nulla.";cli="Il video diventa inutilizzabile e il ritardo cresce: la sessione va interrotta. La vulnerabilità dei robot chirurgici teleoperati agli attacchi di rete è stata dimostrata sperimentalmente su un robot di ricerca."}
+    else if(!p.trust){ttl='Attacco con falsa priorità';net="L'attaccante marca i propri pacchetti come EF e invade la coda prioritaria, limitata a 10 Mbps: il limitatore scarta l'eccesso senza distinguere i comandi legittimi, circa uno su dieci.";cli="L'immagine resta integra, ma il robot riceve un flusso di comandi incompleto e il controllo perde continuità, senza un allarme visibile sul video. La priorità concessa ai comandi diventa una vulnerabilità se chiunque può reclamarla."}
+    else{ttl='Attacco bloccato dal confine di fiducia';net="Al confine di fiducia le marcature del traffico non autenticato vengono riscritte nella classe residua: l'attacco compete solo con il traffico non clinico e viene scartato.";cli="Comandi e video restano integri e la sessione prosegue. La difesa efficace è architetturale, cioè stabilire chi può usare la priorità."}
+    src=['Bonaci et al., 2015; RFC 2474, RFC 3246; volume dell\'attacco e limite della coda EF: ipotesi.']}
+  else if(p.pacs){if(p.queue==='fifo'){ttl='Trasferimento PACS su rete senza QoS';net="Un trasferimento di immagini radiologiche da 80 Mbps verso la sede del chirurgo si somma ai 40 Mbps del video: il carico supera la capacità (122%). Nella coda unica la memoria resta piena: i fotogrammi, inviati a raffica, perdono pacchetti e attendono circa 45 ms in più.";cli="Il video si degrada con blocchi e scie che si propagano fino al fotogramma completo successivo: margini di resezione, fasci neurovascolari e punto di ingresso dell'ago diventano inaffidabili. I comandi viaggiano nel verso opposto e non sono toccati: il robot obbedisce, ma il chirurgo opera su un'immagine non attendibile."}
+    else{ttl='Trasferimento PACS con classi di servizio';net="Con LLQ i comandi (EF) hanno la coda prioritaria, il video (AF41) una quota garantita della banda e il PACS (CS1) usa ciò che resta, assorbendo le perdite (circa un pacchetto su quattro).";cli="Immagine integra e ritardo quasi invariato: la sessione chirurgica è isolata dal traffico ospedaliero, che viene solo rallentato."}
+    src=['RFC 3246, 2597, 4594; Shreedhar e Varghese, 1996.']}
+  if(p.ipsec){net+=" IPsec aggiunge 56 byte a ogni pacchetto: +28% di banda per i comandi, +4% per il video, meno di 1 ms di ritardo.";cli+=" Comandi e immagini sono cifrati e autenticati: un attaccante non può leggerli né modificarli.";src.push('RFC 4303, 4106.')}
+  if(st.robot==='safe')hint="Quando la comunicazione è stabile, premi «Riprendi il controllo» sul visore, come farebbe il chirurgo per riattivare i bracci.";
+  else if(p.red!=='none'&&st.phase==='none')hint="Collegamento di riserva pronto ("+bk+", operatore diverso): premi «Simula guasto» per interrompere il principale.";
+  $('ttl').textContent=ttl;$('tNet').textContent=net;$('tCli').textContent=cli;$('hint').textContent=hint;$('hint').style.display=hint?'block':'none';$('src').textContent='Fonti: '+src.join(' ')}
+
+const isDark=()=>{const t=document.documentElement.dataset.theme;return t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches};
+const css=n=>{const v=getComputedStyle(document.documentElement).getPropertyValue(n).trim();const m=v.match(/^light-dark\(\s*([^,]+),\s*([^)]+)\)$/);return m?(isDark()?m[2]:m[1]).trim():v};
+const P=(x,y)=>[x,y],CON=P(110,250),RA=P(300,250),RB=P(700,250),ROB=P(890,250),PACS=P(790,490),ATK=P(500,510);
+function primary(){return sim.p.link==='sat'?[RA,P(500,150),RB]:[RA,RB]}
+const backupPath=()=>[RA,P(380,375),P(620,375),RB];
+function along(p,f){let L=0;const seg=[];for(let i=1;i<p.length;i++){const l=Math.hypot(p[i][0]-p[i-1][0],p[i][1]-p[i-1][1]);seg.push(l);L+=l}let d=f*L;for(let i=0;i<seg.length;i++){if(d<=seg[i]){const r=d/seg[i];return[p[i][0]+(p[i+1][0]-p[i][0])*r,p[i][1]+(p[i+1][1]-p[i][1])*r]}d-=seg[i]}return p[p.length-1]}
+function plen(p){let L=0;for(let i=1;i<p.length;i++)L+=Math.hypot(p[i][0]-p[i-1][0],p[i][1]-p[i-1][1]);return L}
+const packets=[];let bkLabel=null;
+function addDot(e,now){const fwd=e.k==='cmd'||(e.k==='atk'&&e.d==='f');const mid=e.via==='b'?backupPath():primary();
+  const src=fwd?(e.k==='atk'?ATK:CON):(e.k==='pacs'?PACS:e.k==='atk'?ATK:ROB),dst=fwd?ROB:CON;
+  const link=fwd?mid:mid.slice().reverse(),pre=fwd?RA:RB,path=[src,...link,dst],total=plen(path);
+  let stop=1;
+  if(e.fate==='q')stop=Math.hypot(pre[0]-src[0],pre[1]-src[1])/total;
+  else if(e.fate==='cut')stop=(Math.hypot(pre[0]-src[0],pre[1]-src[1])+plen(link)*.5)/total;
+  const dur=(sim.p.link==='sat'&&e.via!=='b'?3.4:1.7)*total/880;
+  packets.push({k:e.k,path,t:now,dur,stop});
+  if(sim.p.red==='dup'&&(e.k==='cmd'||e.k==='vid')&&e.fate!=='q'&&!(sim.cut&&e.via==='b')){const alt=e.via==='b'?primary():backupPath(),l2=fwd?alt:alt.slice().reverse();packets.push({k:e.k,path:[src,...l2,dst],t:now,dur:dur*1.05,stop:1,dupl:true})}}
+function node(x,y,w,h,t1,t2,col){nx.fillStyle=css('--card');nx.strokeStyle=col||css('--ink');nx.lineWidth=col?3:2;nx.beginPath();nx.roundRect(x-w/2,y-h/2,w,h,10);nx.fill();nx.stroke();nx.fillStyle=css('--ink');nx.textAlign='center';nx.font='600 27px IBM Plex Sans';nx.fillText(t1,x,y+(t2?-4:9));if(t2){nx.font='20px IBM Plex Sans';nx.fillStyle=col||css('--mute');nx.fillText(t2,x,y+23)}}
+function line(p,col,w,dash){nx.strokeStyle=col;nx.lineWidth=w;nx.setLineDash(dash||[]);nx.beginPath();nx.moveTo(p[0][0],p[0][1]);for(const q of p.slice(1))nx.lineTo(q[0],q[1]);nx.stroke();nx.setLineDash([])}
+function txt(s,x,y,col,f,al){nx.fillStyle=col;nx.font=f||'21px IBM Plex Sans';nx.textAlign=al||'center';nx.fillText(s,x,y)}
+function drawQueues(){const qs=sim.queues(),mute=css('--mute'),ink=css('--ink'),fifo=sim.p.queue==='fifo';
+  const names=fifo?['coda unica']:['EF · priorità','AF41 · video','residua'];
+  for(const[port,x,title]of[['A',300,'Uscita verso il robot'],['B',700,'Uscita verso la console']]){const lanes=qs[port],lw=180,lh=22,gap=28,y0=fifo?94:66;
+    txt(title,x,y0-12,mute,'600 21px IBM Plex Sans');
+    lanes.forEach((l,i)=>{const y=y0+i*gap,lx=x-lw/2-45;nx.strokeStyle=ink;nx.lineWidth=1.5;nx.strokeRect(lx,y,lw,lh);
+      let off=0;for(const k of['cmd','vid','pacs','atk']){const w=lw*l.k[k]/BUF;if(w<=0)continue;const ww=Math.max(2,w);nx.fillStyle=css('--'+k);nx.fillRect(lx+off,y+1,Math.min(ww,lw-off),lh-2);off+=ww}
+      txt(names[i],lx+lw+6,y+17,mute,'19px IBM Plex Sans','left')})}}
+function drawNet(now){const[W,H]=size(net),sc=Math.min(W/1000,H/560);nx.setTransform(sc,0,0,sc,(W-1000*sc)/2,(H-560*sc)/2);nx.clearRect(-200,-200,1400,1000);
+  const p=sim.p,ink=css('--ink'),mute=css('--mute'),bad=css('--bad'),acc=css('--acc'),dim='rgba(140,150,150,.5)';
+  const cutNow=!!sim.cut,pr=primary(),bkName=p.link==='g5'?'Fibra · operatore B':'5G · operatore B',hold=st&&st.robot!=='ok';
+  line([CON,RA],mute,4);line([RB,ROB],mute,4);
+  line(pr,cutNow?bad:mute,p.link==='sat'?4:6,p.link==='g5'?[12,8]:p.link==='sat'?[4,6]:null);
+  if(p.link==='sat'){nx.fillStyle=css('--card');nx.strokeStyle=ink;nx.lineWidth=2;nx.beginPath();nx.rect(482,138,36,24);nx.fill();nx.stroke();nx.beginPath();nx.moveTo(458,150);nx.lineTo(482,150);nx.moveTo(518,150);nx.lineTo(542,150);nx.stroke();txt('satellite a 36.000 km',500,236,mute)}
+  else txt({fib1000:'Fibra dedicata · ~1.000 km',fib2800:'Fibra dedicata · ~2.800 km',g5:'Accesso radio 5G privato'}[p.link],500,232,mute);
+  if(p.red!=='none'){const act=p.red==='dup'||(cutNow&&sim.cut.sw<=now);line(backupPath(),act?mute:dim,5,[12,8]);bkLabel=[bkName+(p.red==='dup'?' · in parallelo':act?' · attiva':' · riserva'),act?mute:dim]}else bkLabel=null;
+  if(cutNow){const c=along(pr,.5);nx.strokeStyle=bad;nx.lineWidth=5;nx.beginPath();nx.moveTo(c[0]-13,c[1]-13);nx.lineTo(c[0]+13,c[1]+13);nx.moveTo(c[0]+13,c[1]-13);nx.lineTo(c[0]-13,c[1]+13);nx.stroke();txt('guasto',c[0],c[1]+40,bad,'600 19px IBM Plex Sans')}
+  if(p.ipsec){const pts=[along(pr,.27),along(pr,.73)];if(p.red!=='none'){const b=backupPath();pts.push(along(b,.3),along(b,.7))}for(const[x,y]of pts){nx.fillStyle=acc;nx.fillRect(x-9,y+6,18,14);nx.strokeStyle=acc;nx.lineWidth=3;nx.beginPath();nx.arc(x,y+6,6,Math.PI,0);nx.stroke()}}
+  if(p.pacs)line([PACS,RB],mute,3);
+  if(p.atk){line([ATK,RA],bad,3,[6,6]);line([ATK,RB],bad,3,[6,6])}
+  drawQueues();
+  for(const e of sim.vis.splice(0))addDot(e,now);
+  for(let i=packets.length-1;i>=0;i--){const k=packets[i],f=(now-k.t)/1000/k.dur;
+    if(k.stop<1&&f>=k.stop){const pos=along(k.path,k.stop);nx.strokeStyle=bad;nx.lineWidth=3;nx.beginPath();nx.moveTo(pos[0]-7,pos[1]-7);nx.lineTo(pos[0]+7,pos[1]+7);nx.moveTo(pos[0]+7,pos[1]-7);nx.lineTo(pos[0]-7,pos[1]+7);nx.stroke();if(f>k.stop+.35)packets.splice(i,1);continue}
+    if(f>=1){packets.splice(i,1);continue}
+    const pos=along(k.path,f);nx.globalAlpha=k.dupl?.55:1;nx.fillStyle=css('--'+k.k);nx.beginPath();nx.arc(pos[0],pos[1],k.k==='vid'?10:8,0,Math.PI*2);nx.fill();nx.globalAlpha=1}
+  if(packets.length>400)packets.splice(0,packets.length-400);
+  if(bkLabel){nx.font='21px IBM Plex Sans';const w=nx.measureText(bkLabel[0]).width+16;nx.fillStyle=css('--card');nx.fillRect(500-w/2,360,w,30);txt(bkLabel[0],500,382,bkLabel[1])}
+  node(CON[0],CON[1],196,96,'Console','sede del chirurgo');
+  node(ROB[0],ROB[1],196,96,'Robot',hold?'bracci bloccati':'sede del paziente',hold?bad:null);
+  node(RA[0],RA[1],124,60,'Router','',ink);node(RB[0],RB[1],124,60,'Router','',ink);
+  if(p.trust)for(const r of[RA,RB]){nx.strokeStyle=acc;nx.lineWidth=3;nx.setLineDash([6,5]);nx.beginPath();nx.arc(r[0],r[1],56,0,Math.PI*2);nx.stroke();nx.setLineDash([])}
+  if(p.pacs)node(PACS[0],PACS[1],230,62,'Server PACS','ospedale periferico',mute);
+  if(p.atk)node(ATK[0],ATK[1],230,62,'Attaccante',p.trust?'marcatura riscritta':'pacchetti marcati EF',bad)}
+
+function loop(now){requestAnimationFrame(loop);sim.step(now);capture(now);const noVid=drawMon(now);indicators(now,noVid);drawNet(now)}
+vid.play().catch(()=>{});document.addEventListener('click',()=>{if(st&&st.robot==='ok')vid.play().catch(()=>{})},{once:true});
+sync();requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>
